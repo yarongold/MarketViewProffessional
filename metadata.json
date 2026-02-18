@@ -1,0 +1,7 @@
+{
+  "name": "MarketView Pro: Real Estate Insights",
+  "description": "An advanced real estate market analytics tool providing localized home sale stats, price trends, and FHFA index insights using Gemini AI search grounding.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
