@@ -1,4 +1,4 @@
-const CACHE_PREFIX = 'marketview_cache_v3_';
+const CACHE_PREFIX = 'marketview_cache_v4_';
 const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const PersistentCache = {

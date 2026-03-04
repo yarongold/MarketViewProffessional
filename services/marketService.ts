@@ -8,7 +8,14 @@ import { HierarchicalMarketData, MarketStats } from '../types';
 // historicalData reduced to 6 months — enough for trend charts.
 // Neighbourhood adds 3 listings for map pins; no description field.
 
-const CITY_AREA_SCHEMA =
+const CITY_SCHEMA =
+  '{"locationName":"string","medianSalePrice":0,"pricePerSqFt":0,' +
+  '"inventoryCount":0,"daysOnMarket":0,"yoyChange":0,"absorptionRate":0,' +
+  '"saleToListPriceRatio":0,"newListings30Days":0,' +
+  '"historicalData":[{"month":"YYYY-MM","price":0,"salesCount":0}],' +
+  '"fhfaIndexHistory":[{"month":"YYYY-MM","indexValue":0}]}';
+
+const AREA_SCHEMA =
   '{"locationName":"string","medianSalePrice":0,"pricePerSqFt":0,' +
   '"inventoryCount":0,"daysOnMarket":0,"yoyChange":0,"absorptionRate":0,' +
   '"saleToListPriceRatio":0,"newListings30Days":0,' +
@@ -20,17 +27,17 @@ const NEIGHBORHOOD_SCHEMA =
   '"saleToListPriceRatio":0,"newListings30Days":0,' +
   '"historicalData":[{"month":"YYYY-MM","price":0,"salesCount":0}],' +
   '"neighborhoodInsights":{"amenities":["string"],"schools":[{"name":"string","rating":"string"}],"safety":"string","vibe":"string"},' +
-  '"recentSales":[{"address":"string","price":0,"sqft":0,"beds":0,"baths":0,"lat":0,"lng":0,"propertyType":"Single Family","subdivision":"string","imageUrl":"https://via.placeholder.com/300x200?text=Property"}],' +
-  '"activeListings":[{"address":"string","price":0,"sqft":0,"beds":0,"baths":0,"daysOnMarket":0,"lat":0,"lng":0,"propertyType":"Single Family","subdivision":"string","imageUrl":"https://via.placeholder.com/300x200?text=Property"}]}';
+  '"recentSales":[{"address":"string","price":0,"sqft":0,"beds":0,"baths":0,"lat":0,"lng":0,"propertyType":"Single Family","subdivision":"string"}],' +
+  '"activeListings":[{"address":"string","price":0,"sqft":0,"beds":0,"baths":0,"daysOnMarket":0,"lat":0,"lng":0,"propertyType":"Single Family","subdivision":"string"}]}';
 
 const SCHEMAS: Record<'city' | 'area' | 'neighborhood', string> = {
-  city:         CITY_AREA_SCHEMA,
-  area:         CITY_AREA_SCHEMA,
+  city:         CITY_SCHEMA,
+  area:         AREA_SCHEMA,
   neighborhood: NEIGHBORHOOD_SCHEMA,
 };
 
 const RULES: Record<'city' | 'area' | 'neighborhood', string> = {
-  city:         'historicalData must have exactly 6 monthly entries.',
+  city:         'historicalData=6 entries. fhfaIndexHistory=6 entries with realistic metro-level index values.',
   area:         'historicalData must have exactly 6 monthly entries.',
   neighborhood: 'historicalData=6 entries. recentSales=3 entries. activeListings=3 entries. All lat/lng must be real coordinates near the location.',
 };
@@ -41,13 +48,16 @@ const LEVEL_SCOPE: Record<'city' | 'area' | 'neighborhood', string> = {
   neighborhood: 'specific neighborhood or subdivision',
 };
 
+const isValidCoord = (lat: number, lng: number) =>
+  Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+
 function normalizeStats(stats: MarketStats): MarketStats {
   stats.recentSales = (stats.recentSales ?? [])
     .map(s => ({ ...s, lat: parseFloat(String(s.lat)), lng: parseFloat(String(s.lng)) }))
-    .filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+    .filter(s => isValidCoord(s.lat, s.lng));
   stats.activeListings = (stats.activeListings ?? [])
     .map(s => ({ ...s, lat: parseFloat(String(s.lat)), lng: parseFloat(String(s.lng)) }))
-    .filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+    .filter(s => isValidCoord(s.lat, s.lng));
   return stats;
 }
 
@@ -83,14 +93,14 @@ const AI_BASE = process.env.AI_BASE_URL ?? '';
 const IS_LOCAL = ['localhost', '127.0.0.1', '0.0.0.0'].some(h => AI_BASE.includes(h));
 
 const COMBINED_SCHEMA =
-  `{"city":${CITY_AREA_SCHEMA},"area":${CITY_AREA_SCHEMA},"neighborhood":${NEIGHBORHOOD_SCHEMA}}`;
+  `{"city":${CITY_SCHEMA},"area":${AREA_SCHEMA},"neighborhood":${NEIGHBORHOOD_SCHEMA}}`;
 
 async function fetchAllLevels(ai: AIProvider, query: string): Promise<{ city: MarketStats; area: MarketStats; neighborhood: MarketStats }> {
   const prompt =
     `Output ONLY raw JSON, no markdown, no prose.\n` +
     `US real estate stats for "${query}" — 3 levels.\n` +
     `Shape: ${COMBINED_SCHEMA}\n` +
-    `Rules: Each historicalData=6 entries. neighborhood.recentSales=3 entries. neighborhood.activeListings=3 entries. All lat/lng near location.`;
+    `Rules: Each historicalData=6 entries. city.fhfaIndexHistory=6 entries with realistic metro index values. neighborhood.recentSales=3 entries. neighborhood.activeListings=3 entries. All lat/lng near location.`;
 
   const t0 = performance.now();
   const raw = await ai.chatJson<Record<string, unknown>>(prompt, { temperature: 0.2, maxTokens: 2000 });

@@ -3,7 +3,7 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 import { HierarchicalMarketData, ActiveListing } from '../types';
 import {
   XAxis, YAxis, Tooltip, ResponsiveContainer,
-  AreaChart, Area, BarChart, Bar, Cell, LineChart, Line,
+  AreaChart, Area, BarChart, Bar, Cell, LabelList,
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, Home, Clock, Layers, Zap, Activity,
@@ -124,29 +124,14 @@ const PropertyCard = memo<{
     </div>
     {isExpanded && (
       <div className="mt-4 pt-4 border-t border-slate-100 space-y-3 animate-in fade-in slide-in-from-top-2 duration-300">
-        {listing.imageUrl ? (
-          <img
-            src={listing.imageUrl}
-            alt={listing.address}
-            className="w-full h-40 object-cover rounded-lg mb-3 shadow-sm"
-            onError={(e) => (e.currentTarget.src = 'https://via.placeholder.com/400x200?text=Image+Not+Available')}
-          />
-        ) : (
-          <div className="w-full h-40 bg-slate-100 rounded-lg flex items-center justify-center text-slate-400 text-sm italic mb-3">
-            No Image Available
-          </div>
-        )}
-        <p className="text-xs text-slate-700 font-medium leading-relaxed">
-          {listing.description || 'No detailed description available for this property.'}
-        </p>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[10px] font-bold text-slate-600">
           <div>Price: <span className="text-slate-800">${listing.price?.toLocaleString() || 'N/A'}</span></div>
           <div>Beds: <span className="text-slate-800">{listing.beds || 'N/A'}</span></div>
           <div>Baths: <span className="text-slate-800">{listing.baths || 'N/A'}</span></div>
           <div>Sq.Ft.: <span className="text-slate-800">{listing.sqft?.toLocaleString() || 'N/A'}</span></div>
           <div>Type: <span className="text-slate-800">{listing.propertyType || 'N/A'}</span></div>
-          <div>DOM: <span className="text-slate-800">{listing.daysOnMarket || 'N/A'}</span></div>
-          {listing.subdivision && <div>Subdivision: <span className="text-slate-800">{listing.subdivision}</span></div>}
+          {listing.daysOnMarket != null && <div>DOM: <span className="text-slate-800">{listing.daysOnMarket}d</span></div>}
+          {listing.subdivision && <div className="col-span-2">Community: <span className="text-slate-800">{listing.subdivision}</span></div>}
         </div>
       </div>
     )}
@@ -354,12 +339,13 @@ const StatsSidebar: React.FC<StatsSidebarProps> = ({
                 <div className="text-base font-black text-slate-700">${((stats.medianSalePrice ?? 0) / 1000).toFixed(0)}k</div>
               </div>
             </div>
-            <div className="h-[180px] w-full bg-slate-50/50 rounded-2xl p-2">
+            <div className="h-[210px] w-full bg-slate-50/50 rounded-2xl p-2">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats.historicalData || []}>
-                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={2} tickFormatter={monthFormatter} />
+                <BarChart data={stats.historicalData || []} margin={{ top: 18, right: 4, left: 4, bottom: 0 }}>
+                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={0} tickFormatter={monthFormatter} />
                   <Tooltip cursor={{ fill: 'rgba(37,99,235,0.05)' }} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px -2px rgba(0,0,0,0.1)', fontSize: '10px' }} />
                   <Bar dataKey="salesCount" radius={[4, 4, 0, 0]}>
+                    <LabelList dataKey="salesCount" position="top" style={{ fontSize: 8, fontWeight: 900, fill: '#475569' }} />
                     {(stats.historicalData || []).map((_, i) => (
                       <Cell key={`cell-${i}`} fill={i === stats.historicalData.length - 1 ? '#2563eb' : '#cbd5e1'} />
                     ))}
@@ -373,15 +359,15 @@ const StatsSidebar: React.FC<StatsSidebarProps> = ({
         <CollapsibleSection title="12-Month Price Trend" icon={<TrendingUp className="w-4 h-4" />} badge="One Year">
           <div className="h-[180px] w-full bg-slate-50/50 rounded-2xl p-2">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={stats.historicalData || []}>
+              <AreaChart data={stats.historicalData || []} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#2563eb" stopOpacity={0.15} />
                     <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={2} tickFormatter={monthFormatter} />
-                <YAxis hide domain={['auto', 'auto']} />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={0} tickFormatter={monthFormatter} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} tickCount={4} width={38} domain={['auto', 'auto']} tickFormatter={(v: number) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
                 <Tooltip formatter={(val: number) => `$${val.toLocaleString()}`} contentStyle={{ borderRadius: '12px', border: 'none', fontSize: '10px' }} />
                 <Area type="monotone" dataKey="price" stroke="#2563eb" strokeWidth={3} fill="url(#colorPrice)" />
               </AreaChart>
@@ -398,23 +384,24 @@ const StatsSidebar: React.FC<StatsSidebarProps> = ({
           </div>
         </CollapsibleSection>
 
+        {(activeTab === 'city' || (stats.fhfaIndexHistory && stats.fhfaIndexHistory.length > 0)) && (
         <CollapsibleSection title="FHFA Index Trend" icon={<Scale className="w-4 h-4" />} badge="National Avg.">
           {stats.fhfaIndexHistory && stats.fhfaIndexHistory.length > 0 ? (
-            <div className="space-y-4">
-              <div className="h-[180px] w-full bg-slate-50/50 rounded-2xl p-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={stats.fhfaIndexHistory}>
-                    <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={2} tickFormatter={monthFormatter} />
-                    <YAxis hide domain={['auto', 'auto']} />
-                    <Tooltip formatter={(val: number) => `Index: ${val.toFixed(2)}`} contentStyle={{ borderRadius: '12px', border: 'none', fontSize: '10px' }} />
-                    <Line type="monotone" dataKey="indexValue" stroke="#6b7280" strokeWidth={2} dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <p className="text-[11px] font-bold text-slate-600 leading-relaxed">
-                The FHFA House Price Index measures average price changes in repeat sales or refinancing of the same properties.
-              </p>
-              {stats.fhfaIndexSummary && <p className="text-[11px] font-bold text-slate-600 leading-relaxed">{stats.fhfaIndexSummary}</p>}
+            <div className="h-[180px] w-full bg-slate-50/50 rounded-2xl p-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={stats.fhfaIndexHistory} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorFhfa" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6b7280" stopOpacity={0.15} />
+                      <stop offset="95%" stopColor="#6b7280" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} interval={0} tickFormatter={monthFormatter} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 8, fontWeight: 900, fill: '#94a3b8' }} tickCount={4} width={38} domain={['auto', 'auto']} tickFormatter={(v: number) => v.toFixed(0)} />
+                  <Tooltip formatter={(val: number) => `Index: ${(val as number).toFixed(2)}`} contentStyle={{ borderRadius: '12px', border: 'none', fontSize: '10px' }} />
+                  <Area type="monotone" dataKey="indexValue" stroke="#6b7280" strokeWidth={3} fill="url(#colorFhfa)" />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           ) : (
             <div className="text-center py-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
@@ -422,6 +409,7 @@ const StatsSidebar: React.FC<StatsSidebarProps> = ({
             </div>
           )}
         </CollapsibleSection>
+        )}
 
         {/* Local listings — uses memoized PropertyCard so only changed cards re-render */}
         {activeTab === 'neighborhood' && (
