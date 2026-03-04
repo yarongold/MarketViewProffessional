@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, X, Bot, User, Loader2, Info } from 'lucide-react';
-import { chatAboutArea } from '../services/geminiService';
+import { Send, X, Bot, Loader2, Info } from 'lucide-react';
+import { chatAboutArea } from '../services/marketService';
 import DOMPurify from 'dompurify';
 
 interface ChatWidgetProps {

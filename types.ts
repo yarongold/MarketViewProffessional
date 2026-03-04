@@ -43,9 +43,9 @@ export interface MarketStats {
   inventoryCount: number;
   daysOnMarket: number;
   yoyChange: number;
-  fhfaIndexSummary: string;
+  fhfaIndexSummary?: string;
   fhfaIndexHistory?: Array<{ month: string; indexValue: number }>;
-  summary: string;
+  summary?: string;
   historicalData: Array<{ month: string; price: number; salesCount: number; inventoryCount: number }>;
   recentSales: RecentSale[];
   activeListings: ActiveListing[];
@@ -59,7 +59,7 @@ export interface HierarchicalMarketData {
   city: MarketStats;
   area: MarketStats;
   neighborhood: MarketStats;
-  sources: Array<{ web: { uri: string; title: string } }>;
+  sources?: Array<{ web: { uri: string; title: string } }>;
 }
 
 export interface Coordinates {

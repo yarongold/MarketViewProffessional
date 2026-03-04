@@ -1,6 +1,6 @@
 
-import React, { useEffect, useRef } from 'react';
-import { Coordinates, MarketStats, RecentSale, ActiveListing } from '../types';
+import React, { useEffect, useRef, memo } from 'react';
+import { Coordinates, MarketStats } from '../types';
 
 interface MarketMapProps {
   coordinates: Coordinates;
@@ -9,27 +9,40 @@ interface MarketMapProps {
   onSelectProperty: (id: string) => void;
   onMapClick: (lat: number, lng: number) => void;
   onInquiry: (type: 'buy' | 'sell', address: string) => void;
-  activePropertyId?: string | null; // Renamed from highlightedPropertyId
+  activePropertyId?: string | null;
 }
 
-const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, onSelectProperty, onInquiry, activePropertyId, onMapClick }) => {
+// Stored per marker so we can swap icons without rebuilding
+interface MarkerItemData {
+  priceStr: string;
+  isSale: boolean;
+}
+
+const MarketMap: React.FC<MarketMapProps> = memo(({
+  coordinates, stats, sidebarOpen,
+  onSelectProperty, onInquiry, activePropertyId, onMapClick,
+}) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const mainMarkerRef = useRef<any>(null);
   const clusterGroupRef = useRef<any>(null);
-  const markersRef = useRef<Map<string, any>>(new Map()); // Map to store marker instances by ID
-  const currentOpenPopupRef = useRef<any>(null); // Reference to the currently open popup
+  const markersRef = useRef<Map<string, any>>(new Map());
+  const currentOpenPopupRef = useRef<any>(null);
+  // Stores price/type info per marker so we can setIcon without rebuilding
+  const itemDataRef = useRef<Map<string, MarkerItemData>>(new Map());
+  // Tracks the previously active marker id so we can restore its icon
+  const prevActiveIdRef = useRef<string | null>(null);
 
   const L = (window as any).L;
 
-  // Helper to ensure coordinates are finite numbers or return a default
   const getSafeCoords = (coords: Coordinates | undefined | null): [number, number] => {
     if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) {
       return [coords.lat, coords.lng];
     }
-    return [37.7749, -122.4194]; // Default to SF if invalid
+    return [37.7749, -122.4194];
   };
 
+  // ── Map initialisation (runs once) ──────────────────────────────────────
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current || !L) return;
 
@@ -40,12 +53,12 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
         zoomControl: false,
         scrollWheelZoom: true,
         fadeAnimation: true,
-        markerZoomAnimation: true
+        markerZoomAnimation: true,
       }).setView([lat, lng], 13);
-      
+
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap',
-        maxZoom: 19
+        maxZoom: 19,
       }).addTo(mapRef.current);
 
       L.control.zoom({ position: 'bottomright' }).addTo(mapRef.current);
@@ -56,39 +69,27 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
         maxClusterRadius: 50,
         iconCreateFunction: (cluster: any) => {
           const count = cluster.getChildCount();
-          let className = 'custom-cluster-icon';
-          if (count < 10) {
-            className += ' small-cluster';
-          } else if (count < 50) {
-            className += ' medium-cluster';
-          } else {
-            className += ' large-cluster';
-          }
-
+          const size = count < 10 ? 'small-cluster' : count < 50 ? 'medium-cluster' : 'large-cluster';
           return L.divIcon({
-            html: `<div class="${className}"><span>${count}</span></div>`,
+            html: `<div class="custom-cluster-icon ${size}"><span>${count}</span></div>`,
             className: 'cluster-wrapper',
-            iconSize: [40, 40]
+            iconSize: [40, 40],
           });
-        }
+        },
       });
       mapRef.current.addLayer(clusterGroupRef.current);
 
       mapRef.current.on('click', (e: any) => {
         if (!e.latlng) return;
         const target = e.originalEvent.target as HTMLElement;
-        // If clicked on a marker or popup, let marker's click handler or popup actions handle it
         if (target.closest('.leaflet-marker-icon') || target.closest('.leaflet-popup') || target.closest('.cluster-wrapper')) {
-          onSelectProperty(null); // Clear active property if user clicks another marker/cluster
+          onSelectProperty(null);
           return;
         }
-        
         const lat = Number(e.latlng.lat);
         const lng = Number(e.latlng.lng);
-        if (Number.isFinite(lat) && Number.isFinite(lng)) {
-          onMapClick(lat, lng);
-        }
-        onSelectProperty(null); // Clear active property if map background is clicked
+        if (Number.isFinite(lat) && Number.isFinite(lng)) onMapClick(lat, lng);
+        onSelectProperty(null);
       });
 
       const handlePopupActions = (e: MouseEvent) => {
@@ -99,81 +100,70 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
         else if (target.classList.contains('buy-trigger') && address) onInquiry('buy', address);
         else if (target.classList.contains('sell-trigger') && address) onInquiry('sell', address);
       };
-      
+
       mapContainerRef.current.addEventListener('click', handlePopupActions);
       return () => mapContainerRef.current?.removeEventListener('click', handlePopupActions);
     } catch (err) {
-      console.error("Map startup failed:", err);
+      console.error('Map startup failed:', err);
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Resize on sidebar toggle ─────────────────────────────────────────────
   useEffect(() => {
-    if (mapRef.current) {
-      const timer = setTimeout(() => {
-        try { mapRef.current.invalidateSize({ animate: true }); } catch (e) {}
-      }, 400); 
-      return () => clearTimeout(timer);
-    }
-  }, [sidebarOpen]); // Added sidebarOpen to dependencies
+    if (!mapRef.current) return;
+    const timer = setTimeout(() => {
+      try { mapRef.current.invalidateSize({ animate: true }); } catch {}
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen]);
 
+  // ── Rebuild markers when data changes (NOT when selection changes) ────────
   useEffect(() => {
     if (!mapRef.current || !clusterGroupRef.current || !L) return;
 
-    markersRef.current.clear(); // Clear old markers from ref map
-    clusterGroupRef.current.clearLayers(); // Clear all existing layers
+    markersRef.current.clear();
+    itemDataRef.current.clear();
+    clusterGroupRef.current.clearLayers();
 
     try {
       const [lat, lng] = getSafeCoords(coordinates);
-
-      // Main map center and pulsing marker
       if (Number.isFinite(lat) && Number.isFinite(lng)) {
         mapRef.current.flyTo([lat, lng], mapRef.current.getZoom(), { animate: true, duration: 1.5 });
-
         if (mainMarkerRef.current) mapRef.current.removeLayer(mainMarkerRef.current);
-        
         mainMarkerRef.current = L.circleMarker([lat, lng], {
-          radius: 12,
-          fillColor: "#2563eb",
-          color: "#fff",
-          weight: 4,
-          opacity: 1,
-          fillOpacity: 1,
-          className: 'pulse-marker'
+          radius: 12, fillColor: '#2563eb', color: '#fff',
+          weight: 4, opacity: 1, fillOpacity: 1, className: 'pulse-marker',
         }).addTo(mapRef.current);
       }
 
-      const markers: any[] = [];
       const dataItems = [
         ...(stats?.recentSales || []).map(s => ({ ...s, isSale: true })),
-        ...(stats?.activeListings || []).map(l => ({ ...l, isSale: false }))
+        ...(stats?.activeListings || []).map(l => ({ ...l, isSale: false })),
       ];
 
+      const markers: any[] = [];
       dataItems.forEach(item => {
         const iLat = Number(item.lat);
         const iLng = Number(item.lng);
-        
-        // Robust check for valid coordinates before creating a marker
         if (!Number.isFinite(iLat) || !Number.isFinite(iLng)) {
-          console.error(`MarketMap: Skipping marker for address '${item.address || 'N/A'}' due to invalid (NaN/Infinity) coordinates: lat=${item.lat}, lng=${item.lng}`);
-          return; // Skip this problematic marker
+          console.error(`MarketMap: skipping '${item.address}' — invalid coords`);
+          return;
         }
 
         const id = `${item.isSale ? 'sale' : 'listing'}-${item.address.replace(/\s+/g, '-')}`;
-        
-        const priceValue = item.price || 0; // Default to 0 if price is undefined/null
-        const priceStr = priceValue >= 1000000 
-          ? (priceValue / 1000000).toFixed(1) + 'M' 
-          : (priceValue / 1000).toFixed(0) + 'K';
+        const priceValue = item.price || 0;
+        const priceStr = priceValue >= 1_000_000
+          ? (priceValue / 1_000_000).toFixed(1) + 'M'
+          : (priceValue / 1_000).toFixed(0) + 'K';
 
-        const iconHtml = `<div class="price-tag-bubble ${item.isSale ? 'sold' : 'active'} ${id === activePropertyId ? 'active-tag' : ''}">$${priceStr}</div>`;
+        // Build icon WITHOUT active-tag — selection is handled separately
         const icon = L.divIcon({
           className: 'price-tag-wrapper',
-          html: iconHtml,
+          html: `<div class="price-tag-bubble ${item.isSale ? 'sold' : 'active'}">$${priceStr}</div>`,
           iconSize: [60, 30],
-          iconAnchor: [30, 15]
+          iconAnchor: [30, 15],
         });
 
-        // Safely format values for popup content
         const formattedPrice = item.price ? `$${item.price.toLocaleString()}` : 'Price N/A';
         const formattedSqft = item.sqft ? `${item.sqft.toLocaleString()}sf` : 'N/A sf';
         const formattedBeds = item.beds ? `${item.beds}b` : 'N/A b';
@@ -194,38 +184,49 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
           </div>
         `;
 
-        const marker = L.marker([iLat, iLng], { icon, id: id }); // Store id in marker options
-        const popup = L.popup({ className: 'custom-map-popup', closeButton: false, offset: [0, -10] }).setContent(content);
-        marker.bindPopup(popup);
+        const marker = L.marker([iLat, iLng], { icon });
+        marker.bindPopup(L.popup({ className: 'custom-map-popup', closeButton: false, offset: [0, -10] }).setContent(content));
+        marker.on('click', () => onSelectProperty(id));
 
-        marker.on('click', () => {
-          onSelectProperty(id);
-        });
-        
-        markersRef.current.set(id, marker); // Add marker to ref map
+        markersRef.current.set(id, marker);
+        itemDataRef.current.set(id, { priceStr, isSale: item.isSale });
         markers.push(marker);
       });
-      
-      clusterGroupRef.current.addLayers(markers);
 
+      clusterGroupRef.current.addLayers(markers);
     } catch (e) {
-      console.error("Marker update error:", e);
+      console.error('Marker update error:', e);
     }
 
     return () => {
-      // Cleanup for markersRef if component unmounts or re-renders
       markersRef.current.clear();
+      itemDataRef.current.clear();
       if (currentOpenPopupRef.current) {
         currentOpenPopupRef.current.remove();
         currentOpenPopupRef.current = null;
       }
     };
-  }, [coordinates, stats, activePropertyId]);
+  }, [coordinates, stats]); // activePropertyId intentionally excluded
 
-  // Effect to manage active property popup
+  // ── Handle selection: swap icon + open popup — NO full marker rebuild ─────
   useEffect(() => {
-    if (!mapRef.current || !activePropertyId) {
-      // If no active property, close any open popup
+    if (!mapRef.current || !L) return;
+
+    // Restore previous marker's icon
+    if (prevActiveIdRef.current) {
+      const prev = markersRef.current.get(prevActiveIdRef.current);
+      const data = itemDataRef.current.get(prevActiveIdRef.current);
+      if (prev && data) {
+        prev.setIcon(L.divIcon({
+          className: 'price-tag-wrapper',
+          html: `<div class="price-tag-bubble ${data.isSale ? 'sold' : 'active'}">$${data.priceStr}</div>`,
+          iconSize: [60, 30], iconAnchor: [30, 15],
+        }));
+      }
+      prevActiveIdRef.current = null;
+    }
+
+    if (!activePropertyId) {
       if (currentOpenPopupRef.current) {
         currentOpenPopupRef.current.remove();
         currentOpenPopupRef.current = null;
@@ -233,24 +234,30 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
       return;
     }
 
-    const activeMarker = markersRef.current.get(activePropertyId);
-    if (activeMarker) { // ONLY proceed if activeMarker is found in the ref map
-      // Close previous popup if it's different
-      if (currentOpenPopupRef.current && currentOpenPopupRef.current !== activeMarker.getPopup()) {
+    const marker = markersRef.current.get(activePropertyId);
+    const data = itemDataRef.current.get(activePropertyId);
+    if (marker && data) {
+      // Highlight icon
+      marker.setIcon(L.divIcon({
+        className: 'price-tag-wrapper',
+        html: `<div class="price-tag-bubble ${data.isSale ? 'sold' : 'active'} active-tag">$${data.priceStr}</div>`,
+        iconSize: [60, 30], iconAnchor: [30, 15],
+      }));
+      // Open popup
+      if (currentOpenPopupRef.current && currentOpenPopupRef.current !== marker.getPopup()) {
         currentOpenPopupRef.current.remove();
       }
-      activeMarker.openPopup();
-      currentOpenPopupRef.current = activeMarker.getPopup();
-      
-      mapRef.current.flyTo(activeMarker.getLatLng(), mapRef.current.getZoom(), { animate: true, duration: 0.5 });
+      marker.openPopup();
+      currentOpenPopupRef.current = marker.getPopup();
+      mapRef.current.flyTo(marker.getLatLng(), mapRef.current.getZoom(), { animate: true, duration: 0.5 });
+      prevActiveIdRef.current = activePropertyId;
     } else {
-      // If activePropertyId is set but marker not found (e.g. filtered out or skipped due to bad coords), close popup
       if (currentOpenPopupRef.current) {
         currentOpenPopupRef.current.remove();
         currentOpenPopupRef.current = null;
       }
     }
-  }, [activePropertyId, stats, coordinates]);
+  }, [activePropertyId]); // stats / coordinates intentionally excluded
 
   return (
     <div className="w-full h-full relative z-0 group">
@@ -263,37 +270,42 @@ const MarketMap: React.FC<MarketMapProps> = ({ coordinates, stats, sidebarOpen, 
           100% { stroke-width: 4; stroke-opacity: 1; r: 12; }
         }
         .price-tag-bubble {
-          font-weight: 800; font-size: 11px; padding: 4px 8px; border-radius: 99px; border: 2px solid white; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); text-align: center; white-space: nowrap; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer; color: white;
+          font-weight: 800; font-size: 11px; padding: 4px 8px; border-radius: 99px;
+          border: 2px solid white; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+          text-align: center; white-space: nowrap;
+          transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer; color: white;
         }
         .price-tag-bubble.sold { background: #10b981; }
         .price-tag-bubble.active { background: #3b82f6; }
-        .price-tag-bubble.active-tag { 
-          transform: scale(1.2); 
-          border: 3px solid #fcd34d; /* Yellow border for active tag */
-          box-shadow: 0 0 15px rgba(252, 211, 77, 0.8); /* Glow effect */
+        .price-tag-bubble.active-tag {
+          transform: scale(1.2);
+          border: 3px solid #fcd34d;
+          box-shadow: 0 0 15px rgba(252, 211, 77, 0.8);
           z-index: 1000;
         }
         .price-tag-bubble:hover {
-          transform: translateY(-4px) scale(1.1);
-          z-index: 1000;
-          filter: brightness(1.05);
-          box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.3); /* Added subtle shadow */
+          transform: translateY(-4px) scale(1.1); z-index: 1000;
+          filter: brightness(1.05); box-shadow: 0 8px 16px -4px rgba(0,0,0,0.3);
         }
         .custom-cluster-icon {
-          width: 36px; height: 36px; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; border: 3px solid white; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.3);
+          width: 36px; height: 36px; color: white; border-radius: 50%;
+          display: flex; align-items: center; justify-content: center;
+          font-weight: 900; font-size: 13px; border: 3px solid white;
+          box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.3);
           transition: all 0.2s ease-in-out;
         }
-        .custom-cluster-icon.small-cluster { background: #2563eb; } /* Blue for small clusters */
-        .custom-cluster-icon.medium-cluster { background: #ea580c; } /* Orange for medium clusters */
-        .custom-cluster-icon.large-cluster { background: #dc2626; } /* Red for large clusters */
-
-        .custom-map-popup .leaflet-popup-content-wrapper { border-radius: 1.25rem; box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25); padding: 0; border: 1px solid #e2e8f0; pointer-events: auto; }
+        .custom-cluster-icon.small-cluster { background: #2563eb; }
+        .custom-cluster-icon.medium-cluster { background: #ea580c; }
+        .custom-cluster-icon.large-cluster { background: #dc2626; }
+        .custom-map-popup .leaflet-popup-content-wrapper {
+          border-radius: 1.25rem; box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+          padding: 0; border: 1px solid #e2e8f0; pointer-events: auto;
+        }
         .custom-map-popup .leaflet-popup-content { margin: 0; }
         .custom-map-popup .leaflet-popup-tip { display: none; }
       `}</style>
     </div>
   );
-};
+});
 
 export default MarketMap;
-    
