@@ -169,23 +169,37 @@ const MarketMap: React.FC<MarketMapProps> = memo(({
         const formattedBeds = item.beds ? `${item.beds}b` : 'N/A b';
         const formattedBaths = item.baths ? `${item.baths}ba` : 'N/A ba';
 
+        const soldDate = (item as any).soldDate ? `<span class="text-slate-400 ml-2">Sold ${(item as any).soldDate}</span>` : '';
+        const domBadge = !item.isSale && (item as any).daysOnMarket ? `<span class="ml-2">${(item as any).daysOnMarket}d on market</span>` : '';
+        const actionBtn = item.isSale
+          ? `<button class="sell-trigger flex-1 bg-slate-700 text-white text-[9px] font-black py-2 rounded-xl uppercase hover:bg-slate-900" data-address="${item.address}">List Similar</button>`
+          : `<button class="buy-trigger flex-1 bg-blue-600 text-white text-[9px] font-black py-2 rounded-xl uppercase hover:bg-blue-700" data-address="${item.address}">Buy</button>`;
+
         const content = `
           <div class="p-3 w-64">
-            <div class="bg-${item.isSale ? 'emerald' : 'blue'}-100 text-${item.isSale ? 'emerald' : 'blue'}-700 text-[9px] font-black uppercase px-2 py-0.5 rounded-full w-fit mb-2">${item.isSale ? 'Recent Sale' : 'Active Listing'}</div>
+            <div class="flex items-center gap-1.5 mb-2">
+              <div class="bg-${item.isSale ? 'emerald' : 'blue'}-100 text-${item.isSale ? 'emerald' : 'blue'}-700 text-[9px] font-black uppercase px-2 py-0.5 rounded-full">${item.isSale ? 'Recent Sale' : 'Active Listing'}</div>
+            </div>
             <h4 class="font-bold text-slate-800 text-sm mb-1 truncate">${item.address}</h4>
-            <p class="text-xs font-black text-blue-600 mb-2 font-mono">${formattedPrice}</p>
-            <div class="text-[10px] text-slate-500 font-bold border-t pt-2 mb-3">
-               <span>${formattedBeds} • ${formattedBaths} • ${formattedSqft}</span>
+            <p class="text-base font-black text-slate-900 mb-1">${formattedPrice}</p>
+            <div class="text-[10px] text-slate-500 font-bold border-t border-slate-100 pt-2 mb-3">
+              <span>${formattedBeds} • ${formattedBaths} • ${formattedSqft}</span>${soldDate}${domBadge}
             </div>
             <div class="flex gap-2">
               <button class="view-details-trigger flex-1 bg-slate-100 text-slate-800 text-[9px] font-black py-2 rounded-xl uppercase hover:bg-slate-200" data-id="${id}">Details</button>
-              <button class="${item.isSale ? 'sell-trigger bg-emerald-600' : 'buy-trigger bg-blue-600'} flex-1 text-white text-[9px] font-black py-2 rounded-xl uppercase" data-address="${item.address}">${item.isSale ? 'Sell' : 'Buy'}</button>
+              ${actionBtn}
             </div>
           </div>
         `;
 
         const marker = L.marker([iLat, iLng], { icon });
-        marker.bindPopup(L.popup({ className: 'custom-map-popup', closeButton: false, offset: [0, -10] }).setContent(content));
+        marker.bindPopup(L.popup({
+          className: 'custom-map-popup',
+          closeButton: false,
+          offset: [0, -10],
+          autoPan: true,
+          autoPanPadding: [60, 60],
+        }).setContent(content));
         marker.on('click', () => onSelectProperty(id));
 
         markersRef.current.set(id, marker);
