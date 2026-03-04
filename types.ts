@@ -71,4 +71,44 @@ export interface AreaData {
   stats: HierarchicalMarketData;
   coordinates: Coordinates;
 }
+
+// ── Home Value Estimator ─────────────────────────────────────────────────────
+
+export interface HomeDetails {
+  address: string;
+  beds: number;
+  baths: number;
+  sqft: number;
+  yearBuilt: number | null;
+  propertyType: string;
+}
+
+export interface RenovationItem {
+  area: string;
+  condition: string;
+  estimatedCost: number;
+}
+
+export interface RenovationAnalysis {
+  overallCondition: string;
+  items: RenovationItem[];
+  totalCost: number;
+  notes: string;
+}
+
+export interface HomeValueEstimate {
+  baselineValue: number;
+  adjustedValue: number;
+  lowRange: number;
+  highRange: number;
+  marketHeat: string;
+  breakdown: {
+    sqftValue: number;
+    bedroomAdj: number;
+    bathroomAdj: number;
+    ageAdj: number;
+    marketAdj: number;
+  };
+  renovation?: RenovationAnalysis;
+}
     

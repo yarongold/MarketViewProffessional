@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   BarChart3, Menu, ShieldAlert, MessageSquare,
-  LogOut, Mail, RotateCcw, Loader2,
+  LogOut, Mail, RotateCcw, Loader2, Home,
 } from 'lucide-react';
 
 import MarketMap from './components/MarketMap';
@@ -9,6 +9,7 @@ import StatsSidebar from './components/StatsSidebar';
 import ChatWidget from './components/ChatWidget';
 import SearchBar from './components/SearchBar';
 import LoadingOverlay from './components/LoadingOverlay';
+import HomeValuePage from './components/HomeValuePage';
 
 import { useSearch } from './hooks/useSearch';
 import { useMarketData } from './hooks/useMarketData';
@@ -78,6 +79,7 @@ const App: React.FC = () => {
   const [activePropertyId, setActivePropertyId] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [mapCenter, setMapCenter] = useState<Coordinates>({ lat: 37.7749, lng: -122.4194 });
+  const [page, setPage] = useState<'map' | 'home-value'>('map');
 
   // ── Init on auth ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -234,7 +236,7 @@ const App: React.FC = () => {
 
   // ── Main app ──────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-screen bg-slate-50 overflow-hidden">
+    <div className="flex flex-col h-screen bg-slate-50 overflow-hidden relative">
       {/* Header */}
       <header className="h-16 bg-white border-b border-slate-200 flex items-center px-4 gap-4 z-[2000]">
         {/* Logo */}
@@ -259,6 +261,14 @@ const App: React.FC = () => {
 
         {/* Actions */}
         <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
+          <button
+            onClick={() => setPage('home-value')}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black rounded-lg transition-colors uppercase tracking-tight"
+            title="Home Value Estimator"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">My Home Value</span>
+          </button>
           <button
             onClick={() => setIsChatOpen((v: boolean) => !v)}
             className="p-2 hover:bg-slate-100 rounded-lg"
@@ -337,6 +347,17 @@ const App: React.FC = () => {
           onClose={handleChatClose}
           locationName={currentArea?.stats.neighborhood.locationName ?? null}
         />
+      )}
+
+      {/* Home Value page — overlay keeps the map mounted so it never goes blank */}
+      {page === 'home-value' && (
+        <div className="absolute inset-0 z-[3000]">
+          <HomeValuePage
+            marketData={currentArea?.stats ?? null}
+            locationName={searchQuery || 'Your Location'}
+            onBack={() => setPage('map')}
+          />
+        </div>
       )}
     </div>
   );
